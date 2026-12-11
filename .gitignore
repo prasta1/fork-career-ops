@@ -319,3 +319,9 @@ web/out/
 # Regenerate with `npm run harvest:buildlist`.
 buildlist-*.yml
 buildlist-*.yml.progress.json
+
+# Fork-local rules (not upstream)
+batch/cv-manifest.json*
+
+# launchd automation: this machine's own scan/evaluate/backup jobs (personal infra, hardcoded $HOME paths)
+scheduling/
