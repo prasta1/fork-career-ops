@@ -410,7 +410,7 @@ A swap is pairwise: `"used -> led"` allows "led" only in a bullet whose source s
 
 ## cv:verify-ats
 
-Scores one generated CV HTML for whether an applicant-tracking system can parse it. Deterministic and read-only: no model, no network, no writes. Prints a 0–100 structural score, a letter grade, and a list of fixable issues. Keyword coverage is reported only when you pass `--keywords` or `--role`, and it never changes the structural score.
+Scores one generated CV HTML for whether an applicant-tracking system can parse it. Deterministic and read-only: no model, no network, no writes. Prints a 0–100 structural score, a letter grade, and a list of fixable issues. Keyword coverage is reported only when you pass `--keywords` or `--role`, and it never changes the structural score. Two advisory checks (`date-format-consistency`, `contact-glyphs`, #9315) report warnings without contributing to the score; see `modes/ats.md` → "Advisory checks".
 
 ```bash
 npm run cv:verify-ats -- output/cv.html
