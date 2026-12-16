@@ -127,9 +127,16 @@ test('a run where no call returns usable JSON exits 1', (t) => {
 });
 
 test('rows the model skipped are named, not left silently unranked', (t) => {
-  const root = sandbox(t, `const n = (process.argv.find(a => a.includes("POSTINGS:")).match(/^\\d+\\./gm) || []).length;
+  const root = sandbox(t, `const prompt = process.argv.find(a => a.includes("POSTINGS:"));
+const n = (prompt.slice(prompt.indexOf("POSTINGS:")).match(/^\\d+\\./gm) || []).length;
 const ids = n === 10 ? [0, 1, 2] : [0];
-console.log(JSON.stringify(ids.map(id => ({ id, score: 4, reason: 'Fixture match' }))));`);
+console.log(JSON.stringify(ids.map(id => ({ id, score: 4, reason: 'Fixture match' }))));
+`);
+  // readTargeting() falls back to the checkout's own modes/_profile.md when the
+  // sandbox has none; give the sandbox one without numbered lines so the CLI
+  // fixture's whole-prompt count sees only the POSTINGS rows.
+  mkdirSync(join(root, 'modes'));
+  writeFileSync(join(root, 'modes', '_profile.md'), '## Your Target Roles\n\n- data platform roles\n');
   const result = rank(root, ['--dry-run']);
   assert.equal(result.status, 0, describeSpawn(result));
   assert.match(result.stdout, /would annotate 4 of 12/);
