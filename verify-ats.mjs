@@ -26,6 +26,7 @@ import { fileURLToPath } from 'url';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { asciiFold } from './lib/ascii-fold.mjs';
 import { HEADING_LANGUAGES, headingPatterns, htmlLangAttribute, languageFromHtml } from './cv-lexicons.mjs';
+import { findDateRanges, datePointFormat, splitDateRange } from './lib/cv-date-ranges.mjs';
 
 const DEFAULT_MIN_SCORE = 70;
 
@@ -103,6 +104,16 @@ const EMAIL_RE = /(?<![a-z0-9._%+-])[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
 const PHONE_CANDIDATE_RE = /\+?\(?\d[\d\s().-]{6,23}\d/g;
 const PHONE_MIN_DIGITS = 9;
 const PHONE_MAX_CANDIDATES = 50;   // bound the work on adversarial digit-heavy input
+
+// Contact-glyph check (#9315). Decorative symbols in a contact line — a phone
+// ☎ (U+260E), envelope ✉ (U+2709), or any emoji — extract as the codepoint or
+// a blank in many ATS pipelines, garbling exactly the fields parsers look
+// hardest for. Scanned on Extended_Pictographic (every real emoji plus the
+// classic dingbats ☎✉℡⌂) and the Symbol block's misc Technical/Pictographs,
+// NOT on non-ASCII in general: accented Latin, CJK, Arabic and Cyrillic are
+// the CV's own script and must never trip it. The digits/letters the check
+// would otherwise sweep in are already excluded by those character classes.
+const CONTACT_GLYPH_RE = /\p{Extended_Pictographic}|[\u2100-\u214F\u2300-\u23FF\u25A0-\u25FF\u2600-\u27BF\u2B00-\u2BFF]/gu;
 
 /**
  * Collapse all runs of whitespace to single spaces and trim the ends.
@@ -1343,6 +1354,10 @@ const CHECK_SCOPE = {
   'fonts': 'structural',
   'charset': 'structural',
   'hidden-text': 'structural',
+  // Advisory checks (#9315): reported in issues, contributing 0 to the score,
+  // so the weights above still sum to 100.
+  'date-format-consistency': 'content',
+  'contact-glyphs': 'content',
 };
 
 /**
@@ -1533,6 +1548,60 @@ function auditAts(html, opts = {}) {
     score += WEIGHTS.hidden;
   } else {
     add('hidden-text', 'warning', `Possible hidden text / keyword stuffing (${hiddenSignals.join(', ')}). Hidden keywords are penalised by modern ATS and by recruiters who read the extracted text.`);
+  }
+
+  // ── Advisory checks (#9315) — reported in `issues`, contributing 0 to the
+  // score, so WEIGHTS keeps summing to 100 and no fixture's score moves.
+
+  // 9 (advisory). Date formats used consistently across the CV. One CV that
+  // writes "Jan 2019", "2019-01" and "January '19" in different entries is
+  // read by some ATS pipelines as 3 years of experience instead of 8, because
+  // the parser fails to unify the formats. All endpoints sharing one bucket is
+  // the pass; two or more is the warning, naming what it saw. "Mon YYYY"
+  // (e.g. Jan 2020 - Mar 2023) parsed most reliably in hands-on ATS testing,
+  // so it is the recommended format. The range grammar is the same one
+  // ats-payload.mjs parses with (lib/cv-date-ranges.mjs): the two tools must
+  // not disagree about what a date is.
+  {
+    // 'word' (Present/current/…) is the open END, not a formatting choice, so
+    // it never counts toward "two or more formats in use".
+    const buckets = new Map();   // bucket -> first example
+    for (const range of findDateRanges(text)) {
+      const parts = splitDateRange(range);
+      for (const point of parts ? [parts.left, parts.right] : [range]) {
+        const bucket = datePointFormat(point);
+        if (bucket && bucket !== 'word' && !buckets.has(bucket)) buckets.set(bucket, range);
+      }
+    }
+    if (buckets.size >= 2) {
+      const seen = [...buckets.entries()].map(([bucket, example]) => `${bucket} (${example})`);
+      add('date-format-consistency', 'warning',
+        `Mixed date formats: ${seen.join(', ')}. ATS systems can miscalculate total years of experience when entries use different date formats. Pick one format — "Mon YYYY" (e.g. Jan 2020 - Mar 2023) parses most reliably — and use it for every entry.`);
+    }
+  }
+
+  // 10 (advisory). Symbol glyphs in contact lines. A ☎ or ✉ in the contact
+  // block extracts as U+260E or a blank in many ATS pipelines, garbling the
+  // phone number or email exactly where parsers look hardest. Scanned on
+  // Extended_Pictographic and symbol blocks only, never on non-ASCII in
+  // general: accented Latin, CJK, Arabic and Cyrillic are the CV's own script.
+  // Located on the EMAIL_RE hit or the mailto/tel href, whichever exists, so
+  // the scan reads the contact line and not the whole document (a ⭐ in a
+  // "Hobbies: stargazing" line is nobody's parse risk).
+  {
+    const anchor = bodyText.match(EMAIL_RE)?.[0]
+      ?? (bodyLinks.email || bodyLinks.phone ? '' : null);
+    if (anchor !== null) {
+      // Window around the anchor: the contact line is short, 200 characters
+      // each way covers any sane layout without sweeping skills or hobbies.
+      const at = anchor ? bodyText.indexOf(anchor) : 0;
+      const vicinity = bodyText.slice(Math.max(0, at - 200), at + anchor.length + 200);
+      const glyphs = vicinity.match(CONTACT_GLYPH_RE) ?? [];
+      if (glyphs.length) {
+        add('contact-glyphs', 'warning',
+          `Symbol glyph(s) in the contact line: ${[...new Set(glyphs)].join(' ')}. Many ATS pipelines extract these as codepoints or blanks, garbling the phone number or email next to them. Use plain text (Tel:, Email:) instead.`);
+      }
+    }
   }
 
   // Optional, advisory keyword coverage — never folded into the structural score.

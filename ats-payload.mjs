@@ -67,6 +67,7 @@
 import { readFileSync } from 'fs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
+import { countDateRanges } from './lib/cv-date-ranges.mjs';
 
 // Mirrors DEFAULT_SECTION_TITLES.competencies in build-cv-html.mjs. Used only
 // when the payload carries no `sections.competencies` of its own — a localized
@@ -358,22 +359,9 @@ const CLIENT_MARKER_RE = /\b(?:client|customer|on behalf of|seconded to|via|thro
 // ja/zh payload writes （云平台事业部）and the parser keeps it verbatim just the same.
 const PARENTHETICAL_RE = /[(（]\s*([^)）]*?)\s*[)）]/;
 
-// One date range: an endpoint, a separator, an endpoint. Endpoint forms cover
-// "June 2022", "Jun. 2022", "06/2022", "2022" and the open end ("Present").
-const DATE_POINT = '(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?\\s*,?\\s*\\d{4}'
-  + '|\\d{1,2}\\s*[/.]\\s*\\d{4}'
-  + '|\\d{4}'
-  + '|present|current|now|ongoing|date)';
-const DATE_SEPARATOR = '\\s*(?:[-–—]{1,2}|\\bto\\b|\\buntil\\b|\\bthrough\\b)\\s*';
-const DATE_RANGE_RE = new RegExp(`${DATE_POINT}${DATE_SEPARATOR}${DATE_POINT}`, 'gi');
-
-/** Non-overlapping date ranges in a `dates` string. */
-export function countDateRanges(dates) {
-  if (typeof dates !== 'string') return 0;
-  // Fresh lastIndex per call: the regex is module-level and /g is stateful.
-  DATE_RANGE_RE.lastIndex = 0;
-  return (dates.match(DATE_RANGE_RE) || []).length;
-}
+// countDateRanges and the date grammar it wraps live in lib/cv-date-ranges.mjs,
+// shared with verify-ats.mjs's date-format-consistency check (#9315).
+export { countDateRanges };
 
 /** True when `needle` appears in `haystack` on non-alphanumeric boundaries, so
  *  "Acme" matches "Acme Cloud Engineer" but not "Acmerica". */

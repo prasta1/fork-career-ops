@@ -102,6 +102,13 @@ Grade: `A` >= 90, `B` >= 80, `C` >= 70, `D` >= 60, else `F`.
 
 A single `display:table` element (as used by the shipped template's certifications block) does **not** reorder content and is intentionally not flagged — only real `<table>` elements and multi-column CSS are.
 
+## Advisory checks (reported, not scored)
+
+Two checks report issues without contributing to the 0-100 score, so the weights above keep summing to 100 (`#9315`). Both are `warning` severity: alone they never fail the gate.
+
+- **Date-format consistency** — fires when the CV's date ranges use two or more different endpoint formats (`Mon YYYY` vs `YYYY-MM` vs `Mon 'YY` vs bare `YYYY`). Mixed formats make some ATS pipelines miscalculate total years of experience (8 years read as 3). The message names the formats seen and recommends `Mon YYYY` (e.g. `Jan 2020 - Mar 2023`), which parsed most reliably in hands-on ATS testing. The range grammar is the same one `ats-payload.mjs` parses with (`lib/cv-date-ranges.mjs`), so the two tools cannot disagree about what a date is. Non-Latin date scripts (CJK numerals, Arabic-Indic digits) are outside the grammar and never flagged.
+- **Contact-line glyphs** — fires when the text around the contact email carries symbol glyphs (☎ ✉ ⌂, any emoji). Many pipelines extract these as raw codepoints or blanks, garbling the adjacent phone number or email. Scanned on `Extended_Pictographic` and symbol blocks only — never on non-ASCII in general — so accented Latin, CJK, Arabic and Cyrillic text is never flagged.
+
 ## Keyword coverage (opt-in, advisory)
 
 When `--keywords` or `--role` is supplied, the checker reports how many target keywords appear in the CV text and which are missing. This is **advisory only**: it never changes the 0-100 structural score, so a run without a role never produces a false failure.
